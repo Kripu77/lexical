@@ -17,6 +17,7 @@ import {
   $getRoot,
   $getSelection,
   $getWritableNodeState,
+  $isElementNode,
   $isRangeSelection,
   $isTextNode,
   COLLABORATION_TAG,
@@ -329,6 +330,15 @@ function $syncCursorFromYjs(
       );
     } else {
       $syncLocalCursorPosition(binding, provider);
+    }
+
+    // Without a local awareness state, a remote delete can leave an element
+    // point past the last child.
+    for (const point of [selection.anchor, selection.focus]) {
+      const node = $getNodeByKey(point.key);
+      if ($isElementNode(node) && point.offset > node.getChildrenSize()) {
+        point.set(point.key, node.getChildrenSize(), 'element');
+      }
     }
   }
 }

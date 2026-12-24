@@ -7,11 +7,14 @@
  */
 
 import {
+  $createLineBreakNode,
   $createParagraphNode,
   $createTextNode,
   $getRoot,
+  $getSelection,
   $getState,
   $isParagraphNode,
+  $isRangeSelection,
   $isTextNode,
   $setState,
   createState,
@@ -687,6 +690,66 @@ describe('Collaboration', () => {
         client1.stop();
         client2.stop();
       });
+
+      it.each([
+        ['caret', false],
+        ['selection that starts in the block above', true],
+      ])(
+        'Should clamp an element point that a remote delete leaves out of bounds (%s)',
+        async (_name, startsAbove) => {
+          const connector = createTestConnection(useCollabV2);
+          const client1 = connector.createClient('1');
+          const client2 = connector.createClient('2');
+          client1.start(container!);
+          client2.start(container!);
+
+          await expectCorrectInitialContent(client1, client2);
+
+          await waitForReact(() => {
+            client1.update(() => {
+              const text = $createTextNode('above');
+              const paragraph = $createParagraphNode().append(
+                $createLineBreakNode(),
+                $createLineBreakNode(),
+              );
+              $getRoot()
+                .clear()
+                .append($createParagraphNode().append(text), paragraph);
+              const selection = paragraph.select(2, 2);
+              if (startsAbove) {
+                selection.anchor.set(text.getKey(), 2, 'text');
+              }
+            });
+          });
+
+          // As after awareness.destroy()
+          client1.awareness.setLocalState(null);
+
+          await waitForReact(() => {
+            client2.update(() => {
+              $assertNodeType(
+                $getRoot().getLastChild(),
+                $isParagraphNode,
+              ).clear();
+            });
+          });
+
+          client1.getEditor().read(() => {
+            const selection = $getSelection();
+            assert($isRangeSelection(selection));
+            const {anchor, focus} = selection;
+            expect(focus.getNode()).toBe($getRoot().getLastChild());
+            expect(focus.offset).toBe(0);
+            expect(anchor.getNode().getTextContent()).toBe(
+              startsAbove ? 'above' : '',
+            );
+            expect(anchor.offset).toBe(startsAbove ? 2 : 0);
+          });
+
+          client1.stop();
+          client2.stop();
+        },
+      );
 
       it('Should sync an update started by a mutation listener when another listener calls editor.read() (#7709)', async () => {
         const connector = createTestConnection(useCollabV2);
